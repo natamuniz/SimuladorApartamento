@@ -11,6 +11,7 @@ Visita em 3D a um apartamento de dois quartos, em escala, para testar cores e m�
 - Montar uma paleta com 5 cores, com busca por nome, código ou família.
 - Alternar entre dia e noite.
 - Copiar a lista de cores com códigos, RGB e áreas aproximadas.
+- Escolher entre o modo leve, padrão no celular, e o modo com mais detalhes.
 
 ## Rodar no computador
 

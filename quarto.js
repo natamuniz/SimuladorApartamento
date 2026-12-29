@@ -48,11 +48,17 @@ const lim = (v, a, b) => Math.min(b, Math.max(a, v));
 
 function tela(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
 function textura(c, cor = true) {
-  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = LEVE ? 2 : 8;
   if (cor) t.colorSpace = THREE.SRGBColorSpace; return t;
 }
-function pixels(w, h, f) { const c = tela(w, h), g = c.getContext('2d'), d = g.createImageData(w, h); for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i += 4) { const p = f(x, y); d.data[i] = p[0]; d.data[i + 1] = p[1]; d.data[i + 2] = p[2]; d.data[i + 3] = 255; } g.putImageData(d, 0, 0); return c; }
+// perfil leve (celular): texturas pela metade, menos divisões nas formas e sem relevo
+let LEVE = false, ESC = 1;
+export const perfil = v => { if (v !== LEVE) { for (const m of memo.values()) m.v?.dispose?.(); memo.clear(); } LEVE = v; ESC = v ? .5 : 1; };
+export const ehLeve = () => LEVE;
+const seg = n => LEVE ? Math.max(4, Math.round(n * .55)) : n;
+function pixels(w0, h0, f0) { const w = w0 * ESC, h = h0 * ESC, f = ESC === 1 ? f0 : (x, y) => f0(x / ESC, y / ESC); const c = tela(w, h), g = c.getContext('2d'), d = g.createImageData(w, h); for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i += 4) { const p = f(x, y); d.data[i] = p[0]; d.data[i + 1] = p[1]; d.data[i + 2] = p[2]; d.data[i + 3] = 255; } g.putImageData(d, 0, 0); return c; }
 function relevo(w, h, f, forca) { // altura para mapa de normais
+  if (LEVE) return textura(tela(2, 2), false);
   const a = new Float32Array(w * h); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) a[y * w + x] = f(x, y);
   return textura(pixels(w, h, (x, y) => {
     const dx = (a[y * w + (x + 1) % w] - a[y * w + (x + w - 1) % w]) * forca, dy = (a[((y + 1) % h) * w + x] - a[((y + h - 1) % h) * w + x]) * forca, n = 1 / Math.hypot(dx, dy, 1);
@@ -117,7 +123,7 @@ function uvMundo(g, [mu, mv], grao = 'x') { // projeta a textura em metros, face
 function por(pai, g, m, x = 0, y = 0, z = 0, sombra = true) { const o = new THREE.Mesh(g, m); o.position.set(x, y, z); o.castShadow = sombra; o.receiveShadow = true; pai.add(o); return o; }
 // caixa pelo centro da base
 function caixa(pai, w, h, d, m, x, y, z, r = 0, grao) {
-  let g = r ? new RoundedBoxGeometry(w, h, d, 4, Math.min(r, w / 2.01, h / 2.01, d / 2.01)) : new THREE.BoxGeometry(w, h, d);
+  let g = r ? new RoundedBoxGeometry(w, h, d, LEVE ? 2 : 4, Math.min(r, w / 2.01, h / 2.01, d / 2.01)) : new THREE.BoxGeometry(w, h, d);
   return por(pai, uvMundo(g, m.userData.m || [1, 1], grao || m.userData.grao), m, x, y + h / 2, z);
 }
 const entre = (pai, x0, x1, y0, y1, z0, z1, m, r, grao) => caixa(pai, x1 - x0, y1 - y0, z1 - z0, m, (x0 + x1) / 2, y0, (z0 + z1) / 2, r, grao);
@@ -134,7 +140,7 @@ function dobra(a, A, r) { const i = A - r; if (a <= i) return [a, 0]; const q = 
 // pano que cobre o colchão e cai pelas laterais
 function pano({ L, topo, z0, z1, fim, cai, caiPe = 0, fofo = .012, onda = .016, esp = .03, k = 1 }) {
   const S = L / 2 + cai, T = z1 + (caiPe ? caiPe : 0), r = .055, q = .05;
-  return grade(110, 100, (u, v) => {
+  return grade(seg(110), seg(100), (u, v) => {
     const s = (u * 2 - 1) * S, t = z0 + (T - z0) * v, [x, dx] = dobra(Math.abs(s), L / 2, r), [z, dz] = caiPe ? dobra(t, fim, r) : [t, 0], d = Math.max(dx, dz), sg = Math.sign(s);
     let y = topo - d + (d < r ? fofo * (ruido(s * 5 + 20, t * 4 + 9) + .5 * ruido(s * 13 + 7, t * 11 + 3) + .22 * ruido(s * 34 + 90, t * 9 + 5) - .5) * 1.6 : 0);
     const e0 = t - z0, e1 = caiPe ? 9 : T - t; for (const e of [e0, e1]) if (e < q) y -= esp * (1 - Math.sqrt(1 - (1 - e / q) ** 2));
@@ -145,16 +151,16 @@ function pano({ L, topo, z0, z1, fim, cai, caiPe = 0, fofo = .012, onda = .016, 
   });
 }
 function almofada(w, d, t) {
-  const face = s => grade(26, 26, (u, v) => { const a = u * 2 - 1, b = v * 2 - 1, h = Math.pow((1 - a ** 4) * (1 - b ** 4), .55) * (1 + .07 * ruido(a * 3 + 5 * w, b * 3 + 9)); return [s * w / 2 * a * (1 - .07 * (1 - b * b)), s * t / 2 * h, d / 2 * b * (1 - .07 * (1 - a * a)), u * w / .09, v * d / .09]; });
+  const face = s => grade(seg(26), seg(26), (u, v) => { const a = u * 2 - 1, b = v * 2 - 1, h = Math.pow((1 - a ** 4) * (1 - b ** 4), .55) * (1 + .07 * ruido(a * 3 + 5 * w, b * 3 + 9)); return [s * w / 2 * a * (1 - .07 * (1 - b * b)), s * t / 2 * h, d / 2 * b * (1 - .07 * (1 - a * a)), u * w / .09, v * d / .09]; });
   return mergeGeometries([face(1), face(-1)]);
 }
-function cortina(w, h, n, amp) { return grade(n * 10, 14, (u, v) => { const f = u * n * Math.PI * 2, a = amp * (.75 + .25 * v); return [(u - .5) * w + .012 * Math.sin(f * 2 + v), h * (1 - v), a * Math.sin(f + .5 * Math.sin(v * 2.2 + u * 9)), u * w * 2.2 / .09, v * h / .09]; }); }
+function cortina(w, h, n, amp) { return grade(n * (LEVE ? 7 : 10), LEVE ? 6 : 14, (u, v) => { const f = u * n * Math.PI * 2, a = amp * (.75 + .25 * v); return [(u - .5) * w + .012 * Math.sin(f * 2 + v), h * (1 - v), a * Math.sin(f + .5 * Math.sin(v * 2.2 + u * 9)), u * w * 2.2 / .09, v * h / .09]; }); }
 
 function folha(c, l) { // folha com nervura central dobrada
   return grade(4, 7, (u, v) => { const a = u * 2 - 1, larg = l * Math.sin(Math.PI * Math.pow(v, .62)) * .5 + .0005; return [a * larg, Math.abs(a) * larg * .35 - c * .28 * v * v, v * c]; });
 }
 function ramo(lista) { return mergeGeometries(lista.map(({ g, p, r, e = 1 }) => { g = g.clone(); g.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(...p), new THREE.Quaternion().setFromEuler(new THREE.Euler(...r, 'YXZ')), new THREE.Vector3(e, e, e))); return g; })); }
-const tubo = (pai, pts, r, m) => por(pai, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(...p))), 24, r, 7), m);
+const tubo = (pai, pts, r, m) => por(pai, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(...p))), LEVE ? 10 : 24, r, LEVE ? 5 : 7), m);
 
 /* ---------- quadros autorais ---------- */
 function quadro(tipo) {
@@ -170,7 +176,7 @@ function quadro(tipo) {
 }
 function tapete(tipo, w, d) {
   return uma('t' + (K.k ?? K.n) + tipo + w.toFixed(2) + d.toFixed(2), () => {
-    const W = 1024, H = Math.round(W * d / w), c = tela(W, H), g = c.getContext('2d'), px = W / w;
+    const W = 1024 * ESC, H = Math.round(W * d / w), c = tela(W, H), g = c.getContext('2d'), px = W / w;
     if (tipo === 'la') { g.fillStyle = K.tap; g.fillRect(0, 0, W, H); for (let y = 0; y < H; y += px * .018) { g.fillStyle = `rgba(120,104,80,${.08 + .12 * hash(y | 0, 1)})`; g.fillRect(0, y, W, px * .006); } }
     if (tipo === 'losango') { g.fillStyle = K.tap; g.fillRect(0, 0, W, H); const p = px * .3; g.lineJoin = 'miter'; for (let y = -1; y < H / p + 1; y++) for (let x = -1; x < W / p + 1; x++) { const X = x * p + (y & 1 ? p / 2 : 0), Y = y * p / 2 * 1.0; const l = (s, k) => { g.fillStyle = k; g.beginPath(); g.moveTo(X, Y - p * s); g.lineTo(X + p * s, Y); g.lineTo(X, Y + p * s); g.lineTo(X - p * s, Y); g.fill(); }; l(.36, K.acento); l(.25, K.tap); l(.13, K.sec); } g.strokeStyle = mistura(K.acento, '#1a120c', .25); g.lineWidth = px * .05; g.strokeRect(px * .025, px * .025, W - px * .05, H - px * .05); }
     if (tipo === 'escuro') { g.fillStyle = mistura(K.tap, '#2a221a', .28); g.fillRect(0, 0, W, H); for (let i = 0; i < 9000; i++) { g.fillStyle = hash(i, 2) > .5 ? 'rgba(255,240,215,.07)' : 'rgba(20,14,8,.10)'; g.fillRect(hash(i, 3) * W, hash(i, 4) * H, px * .03, px * .008); } }
@@ -180,12 +186,13 @@ function tapete(tipo, w, d) {
 }
 function paisagem(noite) {
   return uma('sky' + noite, () => {
-    const c = tela(1024, 768), g = c.getContext('2d'), q = g.createLinearGradient(0, 0, 0, 768);
-    (noite ? [[0, '#0B1426'], [.6, '#1B2A44'], [1, '#3A3A4E']] : [[0, '#8FBBDD'], [.55, '#CFE2EC'], [1, '#F4EBDD']]).forEach(s => q.addColorStop(...s)); g.fillStyle = q; g.fillRect(0, 0, 1024, 768);
-    if (!noite) { g.filter = 'blur(16px)'; for (let i = 0; i < 16; i++) { g.fillStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.ellipse(hash(i, 1) * 1024, 90 + hash(i, 2) * 260, 70 + 90 * hash(i, 3), 16 + 18 * hash(i, 4), 0, 0, 7); g.fill(); } }
-    g.filter = 'blur(2px)';
-    for (let k = 0; k < 2; k++) for (let i = 0; i < 15; i++) { const w = 46 + 60 * hash(i, 11 + k), h = 70 + 190 * hash(i, 14 + k) * (k ? .7 : 1), x = i * 74 - 20 + 30 * hash(i, 17), y = 590 + k * 26 - h; g.fillStyle = noite ? (k ? '#0D1523' : '#141F33') : (k ? '#A9AEB0' : '#BFCBD2'); g.fillRect(x, y, w, h + 200); for (let a = 8; a < w - 8; a += 13) for (let b = 10; b < h - 6; b += 17) if (hash(a * 7 + i, b + k * 5) > (noite ? .62 : .35)) { g.fillStyle = noite ? (hash(a, b + i) > .4 ? '#F3C27A' : '#D8DDE2') : 'rgba(90,110,122,.45)'; g.fillRect(x + a, y + b, 6, 8); } }
-    g.filter = 'blur(3px)'; for (let i = 0; i < 60; i++) { g.fillStyle = noite ? '#0A130F' : ['#6E8A5E', '#5B7850', '#83996B'][i % 3]; g.beginPath(); g.arc(i * 18, 668 + 26 * hash(i, 21), 34 + 20 * hash(i, 22), 0, 7); g.fill(); } g.fillStyle = noite ? '#0A130F' : '#5B7850'; g.fillRect(0, 690, 1024, 90);
+    const c = tela(1024 * ESC, 768 * ESC), g = c.getContext('2d'); g.scale(ESC, ESC);
+    // cada camada é desenhada nítida e desfocada uma única vez
+    const camada = (blur, f) => { const k = tela(1024 * ESC, 768 * ESC), h = k.getContext('2d'); h.scale(ESC, ESC); f(h); g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.filter = `blur(${blur * ESC}px)`; g.drawImage(k, 0, 0); g.restore(); };
+    const q = g.createLinearGradient(0, 0, 0, 768); (noite ? [[0, '#0B1426'], [.6, '#1B2A44'], [1, '#3A3A4E']] : [[0, '#8FBBDD'], [.55, '#CFE2EC'], [1, '#F4EBDD']]).forEach(s => q.addColorStop(...s)); g.fillStyle = q; g.fillRect(0, 0, 1024, 768);
+    if (!noite) camada(16, g => { for (let i = 0; i < 16; i++) { g.fillStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.ellipse(hash(i, 1) * 1024, 90 + hash(i, 2) * 260, 70 + 90 * hash(i, 3), 16 + 18 * hash(i, 4), 0, 0, 7); g.fill(); } });
+    camada(2, g => { for (let k = 0; k < 2; k++) for (let i = 0; i < 15; i++) { const w = 46 + 60 * hash(i, 11 + k), h = 70 + 190 * hash(i, 14 + k) * (k ? .7 : 1), x = i * 74 - 20 + 30 * hash(i, 17), y = 590 + k * 26 - h; g.fillStyle = noite ? (k ? '#0D1523' : '#141F33') : (k ? '#A9AEB0' : '#BFCBD2'); g.fillRect(x, y, w, h + 200); for (let a = 8; a < w - 8; a += 13) for (let b = 10; b < h - 6; b += 17) if (hash(a * 7 + i, b + k * 5) > (noite ? .62 : .35)) { g.fillStyle = noite ? (hash(a, b + i) > .4 ? '#F3C27A' : '#D8DDE2') : 'rgba(90,110,122,.45)'; g.fillRect(x + a, y + b, 6, 8); } } });
+    camada(3, g => { for (let i = 0; i < 60; i++) { g.fillStyle = noite ? '#0A130F' : ['#6E8A5E', '#5B7850', '#83996B'][i % 3]; g.beginPath(); g.arc(i * 18, 668 + 26 * hash(i, 21), 34 + 20 * hash(i, 22), 0, 7); g.fill(); } g.fillStyle = noite ? '#0A130F' : '#5B7850'; g.fillRect(0, 690, 1024, 90); });
     return textura(c);
   });
 }

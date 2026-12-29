@@ -6,6 +6,7 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
 import { PALETAS } from './paletas.js';
+import { perfil } from './quarto.js';
 import { AMBIENTES, CASAL, CORTE, zona, onde, montarApto, desmontarApto } from './apto.js';
 
 const lim = (v, a, b) => Math.min(b, Math.max(a, v)), OLHO = 1.6, RAIO = .14, CENTRO = [4.56, 2.62];
@@ -13,36 +14,40 @@ const lim = (v, a, b) => Math.min(b, Math.max(a, v)), OLHO = 1.6, RAIO = .14, CE
 const VAOS = { social: [[2.9, 1.25, 4.2], [2.9, 1.1, 0], 2.3, 2.1, 5], varanda: [[2, 1.7, 5.3], [2, 1.2, 4], 3.8, 1.2, 4], banheiro: [[7.28, 1.75, .65], [5, 1.2, .65], .7, .7, 13], quarto2: [[5.42, 1.65, 5.18], [5.42, 1.2, 2], 1.24, 1.15, 8], casal: [[7.93, 1.65, 4.39], [7.93, 1.2, 1.2], 1.4, 1.15, 8] };
 const MEIO = { social: [3.0, 1.4, 1.9], varanda: [2.2, 1.4, 4.8], banheiro: [5.95, 1.45, .75], quarto2: [5.2, 1.4, 3.6], casal: [CASAL[0] + 1.5, 1.35, CASAL[1] + 1] };
 
-export function criarVisor(tela, rotulos, avisos) {
+export function criarVisor(tela, rotulos, avisos, { leve = false } = {}) {
+  perfil(leve);
   const R = new THREE.WebGLRenderer({ canvas: tela, antialias: true, alpha: true, powerPreference: 'high-performance' });
-  R.shadowMap.enabled = true; R.shadowMap.type = THREE.PCFSoftShadowMap; R.shadowMap.autoUpdate = false; R.toneMapping = THREE.AgXToneMapping; R.localClippingEnabled = true; R.setClearColor('#000', 0);
-  RectAreaLightUniformsLib.init(); const cena = new THREE.Scene(), cam = new THREE.PerspectiveCamera(60, 1, .03, 80), corte = new THREE.Plane(new THREE.Vector3(0, -1, 0), 99);
+  R.shadowMap.enabled = true; R.shadowMap.type = leve ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap; R.shadowMap.autoUpdate = false; R.toneMapping = THREE.AgXToneMapping; R.localClippingEnabled = true; R.setClearColor('#000', 0);
+  if (!leve) RectAreaLightUniformsLib.init(); const cena = new THREE.Scene(), cam = new THREE.PerspectiveCamera(60, 1, .03, 80), corte = new THREE.Plane(new THREE.Vector3(0, -1, 0), 99);
   cena.environment = (() => { const s = new THREE.Scene(), g = new THREE.BoxGeometry(), b = (c, i, p, e) => { const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(i), side: THREE.DoubleSide })); m.position.set(...p); m.scale.set(...e); s.add(m); }; b('#b9ab98', .55, [0, 0, 0], [8, 5, 8]); b('#ffffff', 6, [0, .3, 3.9], [3, 2.2, .1]); b('#ffe2bd', 2, [-3.9, .6, -1], [.1, .7, .7]); b('#7a5a3e', .5, [0, -2.4, 0], [7.8, .1, 7.8]); const p = new THREE.PMREMGenerator(R), t = p.fromScene(s, .03).texture; p.dispose(); return t; })();
 
-  const ceu = new THREE.HemisphereLight('#FFFDF8', '#D9BC9C', 1), sol = new THREE.DirectionalLight('#FFE9C9', 5), vao = new THREE.RectAreaLight('#EAF2FF', 8, 1, 1);
-  sol.position.set(CENTRO[0] - 4, 8, CENTRO[1] + 11.6); sol.target.position.set(CENTRO[0], 1, CENTRO[1]); sol.castShadow = true; const grande = Math.min(R.capabilities.maxTextureSize, matchMedia('(pointer:coarse)').matches ? 2048 : 4096); sol.shadow.mapSize.set(grande, grande); Object.assign(sol.shadow.camera, { left: -6, right: 6, top: 4.6, bottom: -4.6, near: 1, far: 26 }); sol.shadow.bias = -.0004; sol.shadow.normalBias = .015;
-  cena.add(ceu, sol, sol.target, vao);
+  const ceu = new THREE.HemisphereLight('#FFFDF8', '#D9BC9C', 1), sol = new THREE.DirectionalLight('#FFE9C9', 5), vao = leve ? new THREE.DirectionalLight('#EAF2FF', 1) : new THREE.RectAreaLight('#EAF2FF', 8, 1, 1);
+  sol.position.set(CENTRO[0] - 4, 8, CENTRO[1] + 11.6); sol.target.position.set(CENTRO[0], 1, CENTRO[1]); sol.castShadow = true; const grande = Math.min(R.capabilities.maxTextureSize, leve ? 1536 : 4096); sol.shadow.mapSize.set(grande, grande); Object.assign(sol.shadow.camera, { left: -6, right: 6, top: 4.6, bottom: -4.6, near: 1, far: 26 }); sol.shadow.bias = -.0004; sol.shadow.normalBias = .015;
+  cena.add(ceu, sol, sol.target, vao); const geral = new THREE.AmbientLight('#FFFFFF', 0); if (leve) cena.add(vao.target, geral); // no modo leve, faz o papel da luz rebatida
   // cinco lâmpadas que acompanham o ambiente em que a pessoa está
-  const lamp = Array.from({ length: 5 }, (_, i) => { const p = new THREE.PointLight('#FFC48C', 0, 6, 2); if (i < 2) { p.castShadow = true; p.shadow.mapSize.set(1024, 1024); p.shadow.bias = -.004; p.shadow.normalBias = .035; p.shadow.radius = 4; p.shadow.camera.near = .04; } cena.add(p); return p; });
+  const lamp = Array.from({ length: leve ? 3 : 5 }, (_, i) => { const p = new THREE.PointLight('#FFC48C', 0, 6, 2); if (i < 2 && !leve) { p.castShadow = true; p.shadow.mapSize.set(1024, 1024); p.shadow.bias = -.004; p.shadow.normalBias = .035; p.shadow.radius = 4; p.shadow.camera.near = .04; } cena.add(p); return p; });
 
-  const alvo = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }), comp = new EffectComposer(R, alvo), ao = new GTAOPass(cena, cam, 4, 4);
+  let comp = null; if (!leve) { const alvo = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }), c = new EffectComposer(R, alvo), ao = new GTAOPass(cena, cam, 4, 4);
   ao.updateGtaoMaterial({ radius: .28, distanceExponent: 1.4, thickness: 1.2, scale: 1.15, samples: 16, distanceFallOff: 1, screenSpaceRadius: false }); ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 5, radiusExponent: 1.5, rings: 2, samples: 12 }); ao.normalMaterial.side = THREE.DoubleSide;
-  comp.addPass(new RenderPass(cena, cam)); comp.addPass(ao); comp.addPass(new OutputPass());
-  const cubo = new THREE.WebGLCubeRenderTarget(512, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }), camCubo = new THREE.CubeCamera(.05, 40, cubo);
+  c.addPass(new RenderPass(cena, cam)); c.addPass(ao); c.addPass(new OutputPass()); comp = c; }
+  const cubo = new THREE.WebGLCubeRenderTarget(leve ? 128 : 512, { type: THREE.HalfFloatType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }), camCubo = new THREE.CubeCamera(.05, 40, cubo);
 
-  let M = null, est = null, sujo = true, modo = 'andar', larg = 0, alt = 0, fino = true, lento = 0, z0 = null, aqui = null, espelhos = [], voo = null;
+  let M = null, est = null, sujo = true, modo = 'andar', larg = 0, alt = 0, fino = !leve, lento = 0, assada = '', dpr = 0, antes = 0, z0 = null, aqui = null, espelhos = [], voo = null;
   const orb = { t: 0, f: .7, r: 1, alvo: new THREE.Vector3() }, pe = { x: 2.5, z: .5, y: OLHO, gira: 0, inc: 0 };
 
   function ilumina(z) { // ajusta a luz para a zona atual; a maquete usa uma luz por ambiente
     z0 = z; const noite = est.hora === 'noite', mq = modo !== 'andar', esc = PALETAS[est.p - 1].base === 'penumbra';
     ceu.intensity = noite ? (mq ? .75 : .46) : mq ? 1.7 : z === 'banheiro' ? 1.5 : 1.15; ceu.color.set(noite ? '#FFD9B0' : '#FFFDF8'); ceu.groundColor.set(noite ? '#8A6448' : '#D9BC9C');
-    sol.intensity = noite ? 0 : 4.6; const v = VAOS[z]; vao.intensity = mq ? 0 : noite ? 0 : v[4]; vao.position.set(...v[0]); vao.width = v[2]; vao.height = v[3]; vao.lookAt(...v[1]);
+    sol.intensity = 4.6; sol.visible = !noite; const v = VAOS[z]; vao.visible = !mq && !noite; vao.position.set(...v[0]); // luz apagada sai da conta de cada pixel
+    if (leve) { vao.intensity = .7; vao.target.position.set(...v[1]); geral.color.set(noite ? '#FFE3C6' : '#FBFAFF'); geral.intensity = noite ? .22 : mq ? .35 : 1.5; } else { vao.intensity = v[4]; vao.width = v[2]; vao.height = v[3]; vao.lookAt(...v[1]); }
     cena.environmentIntensity = noite ? .2 : .42; R.toneMappingExposure = noite ? 1.85 : PALETAS[est.p - 1].suvinil ? 1.32 : (esc && z === 'casal' ? 1.3 : 1.12);
     const l = !noite ? [] : mq ? [{ p: [3, 2, 3.1], i: 3 }, { p: [CASAL[0] + 1.9, 1.7, 3.2], i: 2.6 }, { p: [2.6, 2, 1], i: 3 }, { p: [5.4, 2, 3.7], i: 2.6 }, { p: [6, 2, .7], i: 1.8 }] : [...M.luz[z]].sort((a, b) => !!b.sombra - !!a.sombra);
-    lamp.forEach((p, i) => { const q = l[i]; p.intensity = q ? q.i * (mq ? 1 : .95) : 0; if (q) p.position.set(...q.p); }); assaSombra(); reflete(); sujo = true;
+    lamp.forEach((p, i) => { const q = l[i]; p.visible = noite; p.intensity = q ? q.i * (mq ? 1 : .95) * (leve ? 1.15 : 1) : 0; if (q) p.position.set(...q.p); });
+    const chave = M.raiz.uuid + (noite ? (leve ? 'n' : z + mq) : 'd'); if (chave !== assada) { assada = chave; assaSombra(); } reflete(); sujo = true;
   }
-  const mostra = v => { M.G.teto.visible = M.G.fora.visible = v; M.G.tampas.visible = !v; corte.constant = v ? 99 : CORTE; };
-  function assaSombra() { mostra(true); R.shadowMap.needsUpdate = true; const a = R.getRenderTarget(); R.setRenderTarget(cubo, 0); R.render(cena, cam); R.setRenderTarget(a); }
+  const mostra = v => { R.localClippingEnabled = !v; M.G.teto.visible = M.G.fora.visible = v; M.G.tampas.visible = !v; corte.constant = v ? 99 : CORTE; };
+  const mini = new THREE.WebGLRenderTarget(8, 8);
+  function assaSombra() { mostra(true); R.shadowMap.needsUpdate = true; const a = R.getRenderTarget(); R.setRenderTarget(mini); R.render(cena, cam); R.setRenderTarget(a); }
   function reflete() { if (!espelhos.length) return; const an = modo === 'andar', usa = an && (z0 === 'casal' || z0 === 'banheiro'); if (usa) { espelhos.forEach(o => o.visible = false); mostra(true); camCubo.position.set(...MEIO[z0]); const t = R.toneMapping; R.toneMapping = THREE.NoToneMapping; camCubo.update(R, cena); R.toneMapping = t; espelhos.forEach(o => o.visible = true); } for (const o of espelhos) { const t = usa ? cubo.texture : null; if (o.material.envMap !== t) { o.material.envMap = t; o.material.needsUpdate = true; } o.material.envMapIntensity = usa ? (est.hora === 'noite' ? 5 : 2.2) : 1; } }
 
   function aplica(e) { est = { ...e }; if (M) desmontarApto(cena, M); M = montarApto(cena, PALETAS[est.p - 1], est.hora); espelhos = []; M.raiz.traverse(o => { if (o.isMesh && o.material.userData.espelho) espelhos.push(o); }); for (const k of ['paredes', 'preso']) M.G[k].traverse(o => { if (o.isMesh) { o.material.clippingPlanes = [corte]; } }); pontoCasal(); if (modo === 'andar' && (pe.y < 1.5 || preso(pe.x, pe.z))) ir(aqui || 'sala', true); ilumina(zona(pe.x, pe.z)); etiquetas(); }
@@ -69,8 +74,9 @@ export function criarVisor(tela, rotulos, avisos) {
   function etiquetas() { rotulos.replaceChildren(); et = []; if (modo === 'andar') return; for (const a of AMBIENTES) { const b = document.createElement('button'), s = document.createElement('small'); b.textContent = a.nome; if (modo === 'planta') { s.textContent = a.m || ''; b.append(s); } b.onclick = () => avisos.entrar(a.id); rotulos.append(b); et.push([a, b]); } }
   const v3 = new THREE.Vector3(); function poeEtiquetas() { for (const [a, b] of et) { v3.set((a.r[0] + a.r[2]) / 2, .5, (a.r[1] + a.r[3]) / 2).project(cam); b.style.transform = `translate(${(v3.x + 1) / 2 * larg}px,${(1 - v3.y) / 2 * alt}px) translate(-50%,-50%)`; } }
   function desenha() { posiciona(); if (fino && modo === 'andar') comp.render(); else R.render(cena, cam); poeEtiquetas(); if (modo === 'andar') { const o = onde(pe.x, pe.z) || aqui; if (o !== aqui) { aqui = o; avisos.local(o); } avisos.posicao(pe.x, pe.z, pe.gira); } }
-  function tamanho() { const w = tela.clientWidth, h = tela.clientHeight; if (!w || !h || (w === larg && h === alt)) return; larg = w; alt = h; const p = Math.min(devicePixelRatio || 1, w * h > 9e5 ? 1.5 : 2); R.setPixelRatio(p); R.setSize(w, h, false); comp.setPixelRatio(p); comp.setSize(w, h); sujo = true; }
-  const obs = new ResizeObserver(() => { tamanho(); if (M && !parado) desenha(); }); obs.observe(tela);
+  function tamanho() { const w = tela.clientWidth, h = tela.clientHeight; if (!w || !h || (w === larg && h === alt)) return; larg = w; alt = h; resolucao(dpr || Math.min(devicePixelRatio || 1, leve ? 1.3 : w * h > 9e5 ? 1.5 : 2)); }
+  function resolucao(p) { dpr = p; R.setPixelRatio(p); R.setSize(larg, alt, false); if (comp) { comp.setPixelRatio(p); comp.setSize(larg, alt); } sujo = true; }
+  const obs = new ResizeObserver(() => { tamanho(); if (M && !parado && sujo) { sujo = false; desenha(); } }); obs.observe(tela);
 
   const teclas = new Set(), dedos = new Map(); let manche = [0, 0], moveu = 0, pinca = 0;
   tela.addEventListener('pointerdown', e => { tela.setPointerCapture(e.pointerId); dedos.set(e.pointerId, [e.clientX, e.clientY]); moveu = 0; voo = null; tela.focus({ preventScroll: true }); });
@@ -88,9 +94,11 @@ export function criarVisor(tela, rotulos, avisos) {
     if (g) { if (modo === 'andar') pe.gira += g * dt * 1.7; else orb.t -= g * dt * 1.4; sujo = true; }
     if (modo === 'andar' && (fr || la)) { voo = null; const v = 1.4 * dt, s = Math.sin(pe.gira), c = Math.cos(pe.gira); anda((-s * fr + c * la) * v, (-c * fr - s * la) * v); }
     if (voo) { const q = lim((performance.now() - voo.t0) / voo.ms, 0, 1), e = q * q * (3 - 2 * q); for (const n of ['x', 'y', 'z']) pe[n] = voo.a[n] + (voo.b[n] - voo.a[n]) * e; if (q === 1) voo = null; sujo = true; }
-    if (sujo) { sujo = false; if (modo === 'andar') { const z = zona(pe.x, pe.z); if (z !== z0) { ilumina(z); sujo = false; } } desenha(); if (fino) { if (dt > .045) { if (++lento > 30) { fino = false; sujo = true; } } else lento = Math.max(0, lento - 1); } }
+    if (sujo) { sujo = false; if (modo === 'andar') { const z = zona(pe.x, pe.z); if (z !== z0) { ilumina(z); sujo = false; } } desenha();
+      // quadros seguidos acima de 36 ms: primeiro tira o acabamento extra, depois baixa a resolução
+      const q = t - antes; antes = t; if (q < 400) { lento = q > 36 ? lento + 1 : Math.max(0, lento - 1); if (lento > (leve ? 8 : 16)) { lento = 0; if (fino) { fino = false; sujo = true; } else if (dpr > .75) resolucao(Math.max(.7, dpr * .82)); } } }
   }
   requestAnimationFrame(quadro);
-  tela.addEventListener('webglcontextlost', e => { e.preventDefault(); avisos.erro('O 3D parou neste aparelho. Recarregue a página para voltar.'); });
-  return { aplica, vista, ir, zoom, fotos, manche: (x, y) => { manche = [x, y]; }, get modo() { return modo; }, teste: { para() { parado = true; }, desenha() { tamanho(); desenha(); }, pe, orb, preso, R, get M() { return M; } } };
+  tela.addEventListener('webglcontextlost', e => { e.preventDefault(); if (!parado) avisos.erro('O 3D parou neste aparelho. Recarregue a página para voltar.'); });
+  return { aplica, vista, ir, zoom, fotos, leve, fim() { parado = true; obs.disconnect(); if (M) desmontarApto(cena, M); R.dispose(); R.forceContextLoss(); }, manche: (x, y) => { manche = [x, y]; }, get modo() { return modo; }, teste: { para() { parado = true; }, desenha() { tamanho(); desenha(); }, pe, orb, preso, R, get M() { return M; } } };
 }
